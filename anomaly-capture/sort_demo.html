@@ -1,0 +1,359 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brick inspection</title>
+<style>
+:root {
+    color-scheme: dark;
+    --base: #101518;
+    --panel: #192024;
+    --surface: #202a2e;
+    --line: #313d41;
+    --ink: #f0f3ec;
+    --muted: #a9b6b2;
+    --green: #c5f28e;
+    --amber: #ffc879;
+    --red: #ff9c86;
+    font-family: "Avenir Next", "Segoe UI", system-ui, sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--base); color: var(--ink); }
+button { font: inherit; }
+button:focus-visible { outline: 2px solid var(--green); outline-offset: 4px; }
+button:disabled { cursor: default; opacity: .48; }
+[hidden] { display: none !important; }
+.top { border-bottom: 1px solid var(--line); }
+.wrap { width: min(1360px, calc(100% - 72px)); margin: 0 auto; }
+.top .wrap { min-height: 76px; display: flex; justify-content: space-between; align-items: center; gap: 16px; }
+.brand { display: flex; gap: 13px; align-items: center; font-size: 14px; font-weight: 700; letter-spacing: .02em; }
+.mark { width: 30px; height: 30px; display: grid; place-items: center; border: 1px solid #657b56; border-radius: 8px; }
+.mark::before { content: ""; width: 12px; height: 12px; background: var(--green); border-radius: 3px; transform: rotate(-12deg); }
+.mode { display: inline-flex; align-items: center; gap: 9px; border: 1px solid var(--line); padding: 7px 12px; border-radius: 999px; font-size: 12px; color: var(--muted); white-space: nowrap; }
+.mode::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.mode[data-mode="live"] { color: var(--amber); }
+.mode[data-mode="replay"], .mode[data-mode="preview"] { color: var(--green); }
+.intro { display: flex; justify-content: space-between; align-items: end; gap: 24px; padding: 37px 0 29px; }
+h1, h2, p, figure { margin: 0; }
+h1 { font-size: clamp(32px, 4.4vw, 56px); font-weight: 650; letter-spacing: -.055em; line-height: 1.07; }
+.subtitle { color: var(--muted); font-size: 15px; margin-top: 12px; }
+.controls { justify-content: flex-end; display: flex; gap: 10px; flex-wrap: wrap; }
+.elapsed { display: grid; align-content: center; min-width: 110px; padding: 0 10px 0 0; text-align: right; }
+.elapsed span { color: var(--muted); font-size: 11px; }
+.elapsed output { color: var(--ink); font-size: 20px; font-variant-numeric: tabular-nums; }
+.action { border: 1px solid var(--line); border-radius: 8px; padding: 12px 16px; background: var(--surface); color: var(--ink); min-height: 48px; cursor: pointer; font-weight: 700; }
+.action.primary { background: var(--green); color: #1b2b13; border-color: var(--green); }
+.action.primary:hover:not(:disabled) { background: #d6ffab; }
+.action.stop:not(:disabled) { color: var(--red); border-color: #936058; }
+.play { display: inline-block; width: 0; height: 0; border-left: 8px solid currentColor; border-top: 5px solid transparent; border-bottom: 5px solid transparent; margin-right: 8px; }
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 292px; gap: 18px; align-items: start; padding-bottom: 26px; }
+.panel { background: var(--panel); border: 1px solid var(--line); border-radius: 13px; }
+.panel-head { display: flex; justify-content: space-between; align-items: center; padding: 19px 21px 16px; gap: 15px; }
+.hardware { margin-bottom: 18px; }
+.hardware .panel-head { padding-bottom: 12px; }
+.hardware-grid { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 1px; margin: 0; border-top: 1px solid var(--line); background: var(--line); }
+.hardware-grid > div { display: flex; min-width: 0; flex-direction: column; gap: 5px; min-height: 110px; padding: 12px 14px; background: var(--panel); }
+.hardware-grid > div:first-child { border-bottom-left-radius: 12px; }
+.hardware-grid > div:last-child { border-bottom-right-radius: 12px; }
+.hardware-grid dd { color: var(--ink); font-size: clamp(18px, 2vw, 25px); font-weight: 650; line-height: 1.15; }
+.hardware-grid dd[data-unavailable="true"] { color: var(--muted); font-size: 14px; }
+.hardware-grid small { color: var(--muted); font-size: 11px; overflow-wrap: anywhere; }
+.hardware-grid meter { width: 100%; height: 6px; margin-top: auto; }
+.hardware-grid meter::-webkit-meter-bar { height: 5px; background: var(--line); border: 0; }
+.hardware-grid meter::-webkit-meter-optimum-value { background: var(--green); }
+h2 { font-size: 15px; font-weight: 700; }
+.view-name { color: var(--muted); font-size: 12px; text-align: right; overflow-wrap: anywhere; }
+.panels { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 0 16px 16px; }
+figure { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.media { aspect-ratio: 4 / 3; position: relative; display: grid; place-items: center; background: #11191b; overflow: hidden; }
+.media img { height: 100%; width: 100%; min-width: 0; object-fit: contain; position: absolute; }
+.empty { text-align: center; padding: 16px; color: var(--muted); font-size: 13px; }
+.empty::before {
+    content: "";
+    display: block;
+    width: 37px;
+    height: 28px;
+    margin: 0 auto 14px;
+    border: 1px dashed #687a7b;
+    border-radius: 5px;
+}
+figcaption { padding: 11px 12px; color: var(--ink); font-weight: 600; font-size: 12px; background: #20282b; display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.legend { font-size: 10px; font-weight: 500; color: var(--muted); display: inline-flex; align-items: center; gap: 6px; }
+.legend::before { content: ""; width: 42px; height: 5px; border-radius: 999px; background: linear-gradient(90deg,#5a4840,#ffcc52,#ff5241); }
+.views { display: flex; flex-wrap: wrap; gap: 7px; padding: 0 16px 16px; }
+.views button { color: var(--muted); border: 1px solid var(--line); border-radius: 6px; background: var(--surface); padding: 7px 9px; cursor: pointer; font-size: 11px; overflow-wrap: anywhere; }
+.views button[aria-pressed="true"] { border-color: #84a36f; color: var(--green); }
+.details { padding: 19px 20px; }
+.verdict { font-size: 32px; letter-spacing: -.05em; margin: 12px 0 5px; font-weight: 650; line-height: 1.15; }
+.verdict[data-result="good"] { color: var(--green); }
+.verdict[data-result="defect"] { color: var(--amber); }
+.destination { font-size: 13px; color: var(--muted); min-height: 19px; }
+.metrics { display: grid; gap: 9px; padding: 15px 0; margin: 15px 0; border-top: 1px solid var(--line); border-bottom: 1px solid var(--line); }
+.metrics div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+dt { color: var(--muted); font-size: 12px; }
+dd { margin: 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+.metrics dd { text-align: right; overflow-wrap: anywhere; }
+.model-results { display: grid; gap: 8px; padding: 0 0 16px; }
+.model-results div { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.prompt { min-height: 68px; margin-top: 8px; padding: 11px 12px; font-size: 13px; line-height: 1.5; color: var(--ink); border: 1px solid var(--line); border-radius: 7px; background: #11191b; }
+.run-status { margin-top: 16px; font-size: 12px; color: var(--muted); line-height: 1.48; overflow-wrap: anywhere; }
+.run-status[data-error="true"] { color: var(--red); }
+.footer { color: var(--muted); font-size: 12px; padding-bottom: 30px; }
+@media (max-width: 970px) {
+    .wrap { width: min(100% - 40px, 840px); }
+    .layout { grid-template-columns: minmax(0, 1fr) 240px; gap: 12px; }
+    .panel-head { padding-left: 15px; padding-right: 15px; }
+    .panels { padding-left: 10px; padding-right: 10px; gap: 8px; }
+    .hardware-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+    .hardware-grid > div:first-child { border-bottom-left-radius: 0; }
+    .hardware-grid > div:nth-last-child(3) { border-bottom-left-radius: 12px; }
+}
+@media (max-width: 750px) {
+    .layout { grid-template-columns: 1fr; }
+    .intro { align-items: start; flex-direction: column; padding-top: 24px; }
+    .controls { justify-content: flex-start; }
+    .elapsed { text-align: left; }
+}
+@media (max-width: 420px) {
+    .wrap { width: calc(100% - 28px); }
+    .panels { grid-template-columns: 1fr; }
+    .hardware-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .hardware-grid > div:nth-last-child(3) { border-bottom-left-radius: 0; }
+    .hardware-grid > div:nth-last-child(2) { border-bottom-left-radius: 12px; }
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap">
+    <div class="brand"><span class="mark" aria-hidden="true"></span>SO-101 sorting demo</div>
+    <div id="mode" class="mode">Connecting</div>
+</div></header>
+<main class="wrap">
+    <div class="intro">
+        <div><h1>Brick inspection</h1><p id="instruction" class="subtitle">Inspect one brick and select the matching sorting instruction.</p></div>
+        <div class="controls">
+            <div class="elapsed"><span id="elapsedLabel">Cycle time</span><output id="elapsed" aria-labelledby="elapsedLabel" aria-live="off">—</output></div>
+            <button id="start" class="action primary" type="button" disabled><span class="play" aria-hidden="true"></span>Start</button>
+            <button id="stop" class="action stop" type="button" disabled>Stop</button>
+        </div>
+    </div>
+    <section class="panel hardware" aria-labelledby="hardware-title">
+        <div class="panel-head"><h2 id="hardware-title">Hardware utilization</h2><span id="hardwareStamp" class="view-name">Waiting for readings</span></div>
+        <dl class="hardware-grid">
+            <div data-stat="cpu"><dt>CPU</dt><dd>—</dd><small></small><meter min="0" max="100" aria-label="CPU utilization" hidden></meter></div>
+            <div data-stat="igpu"><dt>Integrated GPU</dt><dd>—</dd><small></small><meter min="0" max="100" aria-label="Integrated GPU utilization" hidden></meter></div>
+            <div data-stat="npu"><dt>NPU / TPU</dt><dd>—</dd><small></small><meter min="0" max="100" aria-label="Accelerator utilization" hidden></meter></div>
+            <div data-stat="ram"><dt>RAM</dt><dd>—</dd><small></small><meter min="0" max="100" aria-label="Memory utilization" hidden></meter></div>
+            <div data-stat="thermal"><dt>Thermals</dt><dd>—</dd><small></small></div>
+            <div data-stat="power"><dt>Power draw</dt><dd>—</dd><small></small></div>
+        </dl>
+    </section>
+    <div class="layout">
+        <section class="panel" aria-labelledby="images-title">
+            <div class="panel-head"><h2 id="images-title">Inspection views</h2><span id="viewName" class="view-name">Waiting for a capture</span></div>
+            <div class="panels">
+                <figure>
+                    <div class="media"><img id="photo" alt="Original RGB inspection frame" hidden><div id="photoEmpty" class="empty">Camera photo appears after Start</div></div>
+                    <figcaption>Original image</figcaption>
+                </figure>
+                <figure>
+                    <div class="media"><img id="overlay" alt="Grayscale inspection frame with a colored anomaly heatmap" hidden><div id="overlayEmpty" class="empty">Anomaly overlay appears for a rejected brick</div></div>
+                    <figcaption><span id="heatmapSource">Heatmap</span> <span class="legend" title="Relative intensity in the selected view">Low → High</span></figcaption>
+                </figure>
+            </div>
+            <nav id="views" class="views" aria-label="Select inspection view" hidden></nav>
+        </section>
+        <aside class="panel details" aria-labelledby="result-title">
+            <h2 id="result-title">Decision</h2>
+            <p id="verdict" class="verdict" aria-live="polite">Pending</p>
+            <p id="destination" class="destination">Waiting for inspection</p>
+            <dl class="metrics">
+                <div id="detectorRow" hidden><dt>Detector</dt><dd id="detectorName"></dd></div>
+                <div id="captureRow" hidden><dt>Capture</dt><dd id="captureId"></dd></div>
+                <div><dt>Brick score</dt><dd id="score">—</dd></div>
+                <div><dt>Reject threshold</dt><dd id="threshold">—</dd></div>
+                <div><dt>Inspection time</dt><dd id="latency">—</dd></div>
+            </dl>
+            <dl id="modelResults" class="model-results" aria-label="Individual model scores and thresholds" hidden></dl>
+            <h2 id="policyHeading">Sorting instruction</h2>
+            <p id="prompt" class="prompt">The detector will select an instruction.</p>
+            <p id="status" class="run-status" role="status">Connecting to the local demo.</p>
+        </aside>
+    </div>
+    <p class="footer">The colored heatmap shows relative anomaly intensity on the grayscale inspection image.</p>
+</main>
+<script>
+const ui = Object.fromEntries([...document.querySelectorAll('[id]')].map(element => [element.id, element]));
+let state;
+let lastInspection;
+let selectedView = 0;
+let requestPending = false;
+const number = new Intl.NumberFormat(undefined, { maximumFractionDigits: 3 });
+const hardwareNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
+const timeOfDay = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+const hardwareCards = [...document.querySelectorAll('[data-stat]')];
+let hardwareTime;
+
+function renderHardware(sample) {
+    if (sample?.sampled_at === hardwareTime) return;
+    hardwareTime = sample?.sampled_at;
+    ui.hardwareStamp.textContent = sample ? 'Host · ' + timeOfDay.format(sample.sampled_at * 1000) : 'Waiting for readings';
+    for (const card of hardwareCards) {
+        const metric = sample?.[card.dataset.stat];
+        const current = metric?.value;
+        const display = card.querySelector('dd');
+        display.dataset.unavailable = current == null;
+        const unit = metric?.unit === '%' ? '%' : metric?.unit ? ' ' + metric.unit : '';
+        display.textContent = current == null ? 'Unavailable' : typeof current === 'number' ? hardwareNumber.format(current) + unit : current;
+        card.querySelector('small').textContent = metric?.detail || '';
+        const meter = card.querySelector('meter');
+        if (meter) {
+            meter.hidden = current == null;
+            meter.value = current ?? 0;
+        }
+    }
+}
+
+function renderElapsed(next) {
+    const milliseconds = next.action_ms ?? next.cycle_ms;
+    ui.elapsedLabel.textContent = next.action_ms == null ? 'Cycle time' : 'Robot action';
+    if (milliseconds == null) {
+        ui.elapsed.textContent = '—';
+        return;
+    }
+    const tenths = Math.floor(milliseconds / 100);
+    const minutes = Math.floor(tenths / 600);
+    const seconds = ((tenths % 600) / 10).toFixed(1).padStart(4, '0');
+    ui.elapsed.textContent = String(minutes).padStart(2, '0') + ':' + seconds;
+}
+
+function showImage(image, empty, url, fallback) {
+    image.hidden = !url;
+    empty.hidden = !!url;
+    if (url) image.src = url;
+    else image.removeAttribute('src');
+    empty.textContent = fallback;
+}
+
+function showView() {
+    const result = state.inspection;
+    const view = result?.views[selectedView];
+    ui.viewName.textContent = view ? view.name.replaceAll('_', ' ') : 'Waiting for a capture';
+    const url = '/image/' + state.cycle + '/' + selectedView + '/';
+    showImage(ui.photo, ui.photoEmpty, view ? url + 'photo' : null, 'Camera photo appears after Start');
+    const overlay = result?.result === 'defect' && view?.overlay;
+    ui.heatmapSource.textContent = overlay && view.heatmap_model ? view.heatmap_model + ' heatmap' : 'Heatmap';
+    const fallback = state.mode === 'preview' ? 'A trained detector is needed for a heatmap' :
+        result?.result === 'good' ? 'Brick accepted' : view ? 'This model has no heatmap for this view' : 'Anomaly overlay appears for a rejected brick';
+    showImage(ui.overlay, ui.overlayEmpty, overlay ? url + 'overlay' : null, fallback);
+    [...ui.views.children].forEach((button, index) => button.setAttribute('aria-pressed', index === selectedView));
+}
+
+function render(next) {
+    state = next;
+    renderHardware(next.hardware);
+    renderElapsed(next);
+    const result = state.inspection;
+    const live = state.mode === 'live';
+    const preview = state.mode === 'preview';
+    ui.mode.dataset.mode = state.mode;
+    ui.mode.textContent = live ? 'Live robot' : preview ? 'Capture preview' : 'Local replay';
+    ui.instruction.textContent = live ? 'Place one brick at the pickup spot before starting.' :
+        preview ? 'View the saved photos and the prompt for the recorded label.' :
+        state.latest_capture ? 'Save a four-view capture in Teach & Capture, then click Start to inspect it.' :
+        'Inspect the selected capture and preview the sorting instruction.';
+    ui.detectorRow.hidden = !state.detector;
+    ui.detectorName.textContent = state.detector || '';
+    ui.policyHeading.textContent = state.policy ? state.policy + ' instruction' : 'Sorting instruction';
+    ui.start.disabled = requestPending || state.busy;
+    ui.stop.disabled = requestPending || !state.busy || state.phase === 'stopping';
+    ui.status.dataset.error = state.phase === 'error';
+    if (ui.status.textContent !== state.message) ui.status.textContent = state.message;
+    const inspected = result ? String(state.cycle) : '';
+    if (inspected === lastInspection) return;
+    lastInspection = inspected;
+    const verdict = result?.result;
+    ui.verdict.dataset.result = verdict || '';
+    const detectedVerdict = verdict === 'defect' ? 'Defect detected' : 'Good brick';
+    ui.verdict.textContent = !verdict ? 'Pending' : preview ? 'Recorded ' + verdict : detectedVerdict;
+    ui.destination.textContent = verdict === 'defect' ? 'Reject bin selected' : verdict === 'good' ? 'Good bin selected' : 'Waiting for inspection';
+    ui.score.textContent = result?.score == null ? '—' : number.format(result.score);
+    ui.threshold.textContent = result?.threshold == null ? '—' : number.format(result.threshold);
+    ui.captureRow.hidden = !result?.capture;
+    ui.captureId.textContent = result?.capture || '';
+    ui.modelResults.replaceChildren();
+    ui.modelResults.hidden = !result?.model_results;
+    for (const [name, model] of Object.entries(result?.model_results || {})) {
+        const row = document.createElement('div');
+        const label = document.createElement('dt');
+        const value = document.createElement('dd');
+        label.textContent = name;
+        value.textContent = number.format(model.score) + ' / ' + number.format(model.threshold);
+        value.title = 'Model score / reject threshold';
+        row.append(label, value);
+        ui.modelResults.append(row);
+    }
+    ui.latency.textContent = result?.inspection_ms == null ? '—' : number.format(result.inspection_ms) + ' ms';
+    ui.prompt.textContent = result?.prompt || 'The detector will select an instruction.';
+    selectedView = result?.focus ?? 0;
+    ui.views.replaceChildren();
+    ui.views.hidden = !result || result.views.length < 2;
+    result?.views.forEach((view, index) => {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = view.name.replaceAll('_', ' ');
+        button.addEventListener('click', () => { selectedView = index; showView(); });
+        ui.views.append(button);
+    });
+    showView();
+}
+
+function disconnected(message) {
+    ui.mode.textContent = 'Disconnected';
+    ui.mode.removeAttribute('data-mode');
+    ui.start.disabled = ui.stop.disabled = true;
+    ui.status.dataset.error = 'true';
+    ui.status.textContent = message;
+    renderHardware(null);
+}
+
+async function poll() {
+    try {
+        if (!requestPending) {
+            const response = await fetch('/state', { cache: 'no-store' });
+            if (!response.ok) throw new Error('Status is unavailable.');
+            const next = await response.json();
+            if (!requestPending) render(next);
+        }
+    } catch {
+        disconnected('Local demo disconnected. Check the terminal running it.');
+    } finally {
+        setTimeout(poll, 350);
+    }
+}
+
+async function send(action) {
+    if (!state || requestPending) return;
+    requestPending = true;
+    ui.start.disabled = ui.stop.disabled = true;
+    try {
+        const result = await fetch('/' + action, { method: 'POST', headers: { 'X-Demo-Token': state.token } });
+        if (!result.ok && result.status !== 409) throw new Error('The request could not be completed.');
+    } catch (error) {
+        ui.status.textContent = error.message;
+    } finally {
+        requestPending = false;
+    }
+}
+ui.start.addEventListener('click', () => send('start'));
+ui.stop.addEventListener('click', () => send('stop'));
+if (location.protocol === 'file:') {
+    ui.mode.textContent = 'Layout preview';
+    ui.status.textContent = 'To enable Start, launch the local demo and open the address shown in its terminal.';
+} else {
+    poll();
+}
+</script>
+</body>
+</html>

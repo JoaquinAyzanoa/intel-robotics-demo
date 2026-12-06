@@ -1,0 +1,45 @@
+robot:
+  type: so101_follower
+  port: /dev/cu.usbmodem5C940867161
+  id: 'SO101 Follower-calibration(1)'
+  calibration_dir: configs
+  cameras:
+    innomaker:
+      type: mac_uvc
+      uuid: '0x11440000c456366'
+      width: 640
+      height: 480
+      fps: 30
+    d415_rgb:
+      type: intelrealsense
+      serial_number_or_name: '243622060187'
+      width: 640
+      height: 480
+      fps: 30
+      use_rgb: true
+      use_depth: true
+    overhead:
+      type: intelrealsense
+      serial_number_or_name: '243622062352'
+      width: 640
+      height: 480
+      fps: 30
+      use_rgb: true
+      use_depth: true
+
+teleop:
+  type: so101_leader
+  port: /dev/cu.usbmodem5C931316971
+  id: 'SO101 Leader-calibration(1)'
+  calibration_dir: configs
+
+dataset:
+  repo_id: joaquinayz/so101-three-view-mac-rgbd
+  single_task: Pick up the red block and place it in the blue bowl.
+  fps: 30
+  num_episodes: 1
+  episode_time_s: 15
+  push_to_hub: false
+
+display_data: false
+play_sounds: false

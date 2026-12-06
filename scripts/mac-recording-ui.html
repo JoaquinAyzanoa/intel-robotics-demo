@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>SO-101 recording</title>
+<style>
+    :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #11151b; color: #f0f3f7; }
+    body { margin: 0; padding: 24px; }
+    header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px; margin-bottom: 22px; }
+    h1 { margin: 0 0 5px; font-size: 23px; }
+    p { margin: 0; color: #bbc8d9; }
+    button { padding: 10px 18px; border: 0; border-radius: 7px; background: #00b6dc; color: #07121b; font: inherit; font-weight: 650; cursor: pointer; }
+    button:disabled { opacity: .5; cursor: default; }
+    .controls { display: flex; align-items: center; flex-wrap: wrap; gap: 12px; }
+    #elapsed { width: 8ch; color: #f0f3f7; font-size: 20px; font-weight: 650; font-variant-numeric: tabular-nums; }
+    #stop { background: #f08a82; }
+    main { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 245px), 1fr)); }
+    figure { margin: 0; border: 1px solid #324157; border-radius: 8px; overflow: hidden; background: #191f29; }
+    figcaption { padding: 12px; font-weight: 600; }
+    img { display: block; width: 100%; aspect-ratio: 4 / 3; object-fit: contain; background: #0b0e12; }
+    #status { margin-top: 16px; overflow-wrap: anywhere; white-space: pre-line; }
+    #folder { margin-top: 8px; overflow-wrap: anywhere; }
+</style>
+<header>
+    <div>
+        <h1>SO-101 recording</h1>
+        <p>Pick up the red block and place it in the blue bowl.</p>
+    </div>
+    <div class="controls">
+        <output id="elapsed" role="timer" aria-label="Elapsed recording time">00:00:00</output>
+        <button id="record" disabled>Start recording</button>
+        <button id="stop" disabled>Stop recording</button>
+    </div>
+</header>
+<main>
+    <figure><figcaption>Innomaker</figcaption><img id="innomaker" alt="Innomaker live color preview"></figure>
+    <figure><figcaption>RealSense D415 · 243622060187</figcaption><img id="d415_rgb" alt="First D415 live color preview"></figure>
+    <figure><figcaption>RealSense D415 · 243622062352</figcaption><img id="overhead" alt="Second D415 live color preview"></figure>
+</main>
+<p id="status" role="status">Opening cameras…</p>
+<p id="folder" hidden><span id="folder-label"></span> <code id="folder-path"></code></p>
+<script>
+const token = '__RECORDING_TOKEN__';
+const startButton = document.getElementById('record');
+const stopButton = document.getElementById('stop');
+const status = document.getElementById('status');
+const elapsed = document.getElementById('elapsed');
+const folder = document.getElementById('folder');
+const folderLabel = document.getElementById('folder-label');
+const folderPath = document.getElementById('folder-path');
+const images = [...document.querySelectorAll('figure img')];
+const options = { headers: { 'X-Recording-Token': token }, cache: 'no-store' };
+let lastFrame = null;
+let refreshing = false;
+
+function formatElapsed(seconds) {
+    return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+        .map(part => String(part).padStart(2, '0')).join(':');
+}
+
+async function refresh() {
+    if (refreshing) return;
+    refreshing = true;
+    try {
+        const response = await fetch('/status', options);
+        if (!response.ok) throw new Error('Could not read recording status.');
+        const state = await response.json();
+        startButton.disabled = state.phase !== 'ready';
+        stopButton.disabled = !['starting', 'recording'].includes(state.phase);
+        status.textContent = state.message;
+        elapsed.textContent = formatElapsed(state.elapsed_seconds ?? 0);
+        folder.hidden = !state.folder;
+        folderLabel.textContent = state.folder_active ? 'Recording folder' : 'Last saved folder';
+        folderPath.textContent = state.folder ?? '';
+        if (state.frame && state.frame !== lastFrame) {
+            lastFrame = state.frame;
+            for (const image of images) image.src = `/frames/${image.id}?token=${token}&frame=${state.frame}`;
+        }
+    } catch (error) {
+        startButton.disabled = true;
+        stopButton.disabled = true;
+        status.textContent = error.message;
+    } finally {
+        refreshing = false;
+    }
+}
+
+async function sendCommand(path, button) {
+    button.disabled = true;
+    try {
+        const response = await fetch(path, { ...options, method: 'POST' });
+        if (!response.ok) throw new Error(await response.text());
+    } catch (error) {
+        status.textContent = error.message;
+    }
+    await refresh();
+}
+
+startButton.addEventListener('click', () => {
+    if (confirm('The Follower will move when recording starts. Clear its workspace and hold the Leader near the same starting pose. Start the episode?')) {
+        sendCommand('/record', startButton);
+    }
+});
+stopButton.addEventListener('click', () => sendCommand('/stop', stopButton));
+setInterval(refresh, 240);
+refresh();
+</script>
+</html>

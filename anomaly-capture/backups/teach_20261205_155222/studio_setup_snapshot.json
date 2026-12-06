@@ -1,0 +1,63 @@
+{
+  "cameras": [
+    {
+      "name": "gripper camera",
+      "driver": "usb_camera",
+      "fingerprint": {
+        "bus": "usb-0000:00:14.0-2.4.4",
+        "index": 10,
+        "sensor": "",
+        "serial": "SN0001"
+      },
+      "settings": {
+        "width": 1920,
+        "height": 1080,
+        "fps": 30
+      }
+    },
+    {
+      "name": "side camera",
+      "driver": "realsense",
+      "fingerprint": {
+        "serial": "243622060187"
+      },
+      "settings": {
+        "width": 960,
+        "height": 540,
+        "fps": 15,
+        "depth_range_min": 0.3,
+        "depth_range_max": 3.0,
+        "output_type": "color"
+      }
+    },
+    {
+      "name": "tripod camera",
+      "driver": "realsense",
+      "fingerprint": {
+        "serial": "243622062352"
+      },
+      "settings": {
+        "width": 960,
+        "height": 540,
+        "fps": 15,
+        "depth_range_min": 0.3,
+        "depth_range_max": 3.0,
+        "output_type": "color"
+      }
+    }
+  ],
+  "robots": [
+    {
+      "name": "SO101 Follower",
+      "type": "SO101_Follower",
+      "port": "/dev/ttyACM0",
+      "serial": "5C94086716"
+    },
+    {
+      "name": "SO101 Leader",
+      "type": "SO101_Leader",
+      "port": "/dev/ttyACM1",
+      "serial": "5C93131697"
+    }
+  ]
+}

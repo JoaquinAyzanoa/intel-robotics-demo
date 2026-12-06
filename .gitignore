@@ -1,0 +1,9 @@
+.env
+.env.*
+!.env.example
+.physicalai-data/
+models/
+.DS_Store
+/data/
+/macos-python/
+/physical-ai-studio/

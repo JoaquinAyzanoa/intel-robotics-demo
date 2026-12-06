@@ -1,0 +1,284 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Brick inspection crop editor</title>
+<style>
+    :root { color-scheme: dark; font: 15px system-ui, sans-serif; background: #11151b; color: #edf2f7; }
+    body { max-width: 1440px; margin: auto; padding: 24px; }
+    h1 { margin: 0 0 12px; font-size: 25px; }
+    h2 { font-size: 15px; margin: 0 0 10px; }
+    p, small { color: #b7c5d6; }
+    .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 9px 14px; margin: 14px 0; }
+    button, select, .file { padding: 8px 12px; border: 1px solid #3c4c61; border-radius: 6px; background: #202835; color: inherit; font: inherit; }
+    button:not(:disabled), select, .file { cursor: pointer; }
+    button:disabled { opacity: 0.45; }
+    .primary { background: #00b9db; color: #05141d; font-weight: 700; border-color: transparent; }
+    .file input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+    .file:focus-within { outline: 2px solid #00b9db; }
+    main { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; }
+    section { padding: 14px; border: 1px solid #324157; border-radius: 8px; background: #191f29; }
+    canvas { display: block; width: 100%; background: #0b0f14; }
+    #source { cursor: crosshair; touch-action: none; }
+    #sample { overflow-wrap: anywhere; }
+    @media (max-width: 700px) { main { grid-template-columns: 1fr; } }
+</style>
+<header>
+    <h1>Brick inspection crop editor</h1>
+    <div class="toolbar">
+        <button id="dataset">Open dataset folder</button>
+        <label class="file">Open crop settings<input id="settings" type="file" accept=".json,application/json"></label>
+        <button id="save" class="primary" disabled>Save crops.json</button>
+    </div>
+    <p id="status" role="status">Choose the bricks_teach folder. Drag a box around the inspection area in each view.</p>
+</header>
+<div class="toolbar">
+    <label>Camera view <select id="view" disabled></select></label>
+    <button id="previous" disabled>Previous photo</button>
+    <button id="next" disabled>Next photo</button>
+    <button id="reset" disabled>Reset view crop</button>
+    <small id="sample"></small>
+</div>
+<main>
+    <section>
+        <h2>Original photo</h2>
+        <canvas id="source" width="640" height="480" aria-label="Original image. Drag to set the crop."></canvas>
+    </section>
+    <section>
+        <h2>Cropped photo</h2>
+        <canvas id="preview" width="480" height="360" aria-label="Preview of the crop used for training and inspection"></canvas>
+    </section>
+</main>
+<script>
+const original = document.getElementById('source');
+const preview = document.getElementById('preview');
+const cameraView = document.getElementById('view');
+const status = document.getElementById('status');
+const sampleText = document.getElementById('sample');
+const save = document.getElementById('save');
+const reset = document.getElementById('reset');
+const previous = document.getElementById('previous');
+const next = document.getElementById('next');
+const fullFrame = [0, 0, 1, 1];
+const dataset = document.getElementById('dataset');
+let datasetFolder = null;
+let filesByView = new Map();
+let crops = new Map();
+let sampleIndex = 0;
+let image = null;
+let anchor = null;
+let selection = null;
+let loadId = 0;
+
+function validCrop(bounds) {
+    if (!Array.isArray(bounds) || bounds.length !== 4 || !bounds.every(Number.isFinite)) return false;
+    const [left, top, right, bottom] = bounds;
+    return 0 <= left && left < right && right <= 1 && 0 <= top && top < bottom && bottom <= 1;
+}
+
+async function readCrops(file) {
+    const config = JSON.parse(await file.text());
+    if (config?.version !== 1 || !config.views || typeof config.views !== 'object' || Array.isArray(config.views)) {
+        throw new Error('Invalid crop settings.');
+    }
+    const entries = Object.entries(config.views);
+    if (!entries.every(([, box]) => validCrop(box))) throw new Error('Invalid crop bounds.');
+    return new Map(entries);
+}
+
+function draw() {
+    if (!image) return;
+    const bounds = selection ?? crops.get(cameraView.value) ?? fullFrame;
+    const [left, top, right, bottom] = bounds;
+    const context = original.getContext('2d');
+    const [x, y, w, h] = [left * original.width, top * original.height,
+        (right - left) * original.width, (bottom - top) * original.height];
+    context.drawImage(image, 0, 0, original.width, original.height);
+    context.fillStyle = '#0009';
+    context.fillRect(0, 0, original.width, y);
+    context.fillRect(0, y + h, original.width, original.height - y - h);
+    context.fillRect(0, y, x, h);
+    context.fillRect(x + w, y, original.width - x - w, h);
+    context.strokeStyle = '#00d2ff';
+    context.lineWidth = 2;
+    context.strokeRect(x, y, w, h);
+
+    const sx = Math.floor(left * image.naturalWidth);
+    const sy = Math.floor(top * image.naturalHeight);
+    const sw = Math.ceil(right * image.naturalWidth) - sx;
+    const sh = Math.ceil(bottom * image.naturalHeight) - sy;
+    const zoom = Math.min(640 / sw, 480 / sh);
+    preview.width = Math.max(1, Math.round(sw * zoom));
+    preview.height = Math.max(1, Math.round(sh * zoom));
+    preview.getContext('2d').drawImage(image, sx, sy, sw, sh, 0, 0, preview.width, preview.height);
+}
+
+async function showSample() {
+    const samples = filesByView.get(cameraView.value);
+    if (!samples?.length) return;
+    const { file, label } = samples[sampleIndex];
+    const id = ++loadId;
+    image = null;
+    selection = null;
+    anchor = null;
+    previous.disabled = sampleIndex === 0;
+    next.disabled = sampleIndex === samples.length - 1;
+    sampleText.textContent = `${sampleIndex + 1} / ${samples.length} · ${label} · ${file.name}`;
+    const url = URL.createObjectURL(file);
+    try {
+        const photo = new Image();
+        photo.src = url;
+        await photo.decode();
+        if (id !== loadId) return;
+        image = photo;
+        const scale = Math.min(1, 960 / photo.naturalWidth);
+        original.width = Math.max(1, Math.round(photo.naturalWidth * scale));
+        original.height = Math.max(1, Math.round(photo.naturalHeight * scale));
+        draw();
+    } catch {
+        if (id === loadId) status.textContent = `Could not open ${file.name}.`;
+    } finally {
+        URL.revokeObjectURL(url);
+    }
+}
+
+async function readPhotos(folder) {
+    const photos = new Map();
+    for (const label of ['good', 'defect']) {
+        let labelFolder;
+        try {
+            labelFolder = await folder.getDirectoryHandle(label);
+        } catch (error) {
+            if (error.name === 'NotFoundError') continue;
+            throw error;
+        }
+        for await (const view of labelFolder.values()) {
+            if (view.kind !== 'directory') continue;
+            for await (const entry of view.values()) {
+                if (entry.kind !== 'file' || !/\.(png|jpe?g)$/i.test(entry.name)) continue;
+                if (!photos.has(view.name)) photos.set(view.name, []);
+                photos.get(view.name).push({ file: await entry.getFile(), label });
+            }
+        }
+    }
+    for (const samples of photos.values()) {
+        samples.sort((a, b) => a.label.localeCompare(b.label) || a.file.name.localeCompare(b.file.name));
+    }
+    return photos;
+}
+
+dataset.addEventListener('click', async () => {
+    if (!window.showDirectoryPicker) {
+        status.textContent = 'Open this editor in Chrome or Edge to save crops inside the dataset folder.';
+        return;
+    }
+    dataset.disabled = save.disabled = true;
+    try {
+        const folder = await window.showDirectoryPicker({mode: 'readwrite', id: 'brick-dataset'});
+        const photos = await readPhotos(folder);
+        if (!photos.size) {
+            status.textContent = 'No photos found. Choose the dataset folder that contains good/ or defect/.';
+            return;
+        }
+        let savedCrops = new Map();
+        let settingsStatus = '';
+        try {
+            const file = await folder.getFileHandle('crops.json');
+            savedCrops = await readCrops(await file.getFile());
+            settingsStatus = ' Existing crops loaded.';
+        } catch (error) {
+            if (error.name !== 'NotFoundError') {
+                settingsStatus = ' Could not read crops.json. Review or import the crops before saving.';
+            }
+        }
+        datasetFolder = folder;
+        filesByView = photos;
+        crops = savedCrops;
+        const views = [...photos.keys()].sort();
+        cameraView.replaceChildren(...views.map(view => new Option(view, view)));
+        cameraView.disabled = reset.disabled = false;
+        status.textContent = `Loaded ${views.length} views from ${folder.name}.${settingsStatus}`;
+        sampleIndex = 0;
+        showSample();
+    } catch (error) {
+        if (error.name !== 'AbortError') status.textContent = `Could not open the dataset folder. ${error.message}`;
+    } finally {
+        dataset.disabled = false;
+        save.disabled = !datasetFolder;
+    }
+});
+
+document.getElementById('settings').addEventListener('change', async event => {
+    try {
+        crops = await readCrops(event.target.files[0]);
+        status.textContent = `Loaded crop settings for ${crops.size} views.`;
+        draw();
+    } catch {
+        status.textContent = 'Could not open crop settings. Choose a valid crops.json file.';
+    } finally {
+        event.target.value = '';
+    }
+});
+
+cameraView.addEventListener('change', () => { sampleIndex = 0; showSample(); });
+previous.addEventListener('click', () => { sampleIndex--; showSample(); });
+next.addEventListener('click', () => { sampleIndex++; showSample(); });
+reset.addEventListener('click', () => { crops.delete(cameraView.value); draw(); });
+
+function point(event) {
+    const rect = original.getBoundingClientRect();
+    const clamp = value => Math.max(0, Math.min(1, value));
+    return [clamp((event.clientX - rect.left) / rect.width), clamp((event.clientY - rect.top) / rect.height)];
+}
+
+original.addEventListener('pointerdown', event => {
+    if (!image || event.button !== 0) return;
+    anchor = point(event);
+    original.setPointerCapture(event.pointerId);
+});
+original.addEventListener('pointermove', event => {
+    if (!anchor) return;
+    const [x, y] = point(event);
+    const [startX, startY] = anchor;
+    const bounds = [Math.min(x, startX), Math.min(y, startY), Math.max(x, startX), Math.max(y, startY)];
+    if (validCrop(bounds)) {
+        selection = bounds;
+        draw();
+    }
+});
+original.addEventListener('pointerup', () => {
+    if (selection) crops.set(cameraView.value, selection);
+    anchor = selection = null;
+    draw();
+});
+original.addEventListener('pointercancel', () => {
+    anchor = selection = null;
+    draw();
+});
+
+save.addEventListener('click', async () => {
+    dataset.disabled = save.disabled = true;
+    try {
+        const allViews = new Map(crops);
+        for (const view of filesByView.keys()) {
+            if (!allViews.has(view)) allViews.set(view, fullFrame);
+        }
+        const views = Object.fromEntries([...allViews].sort(([a], [b]) => a.localeCompare(b)));
+        const file = await datasetFolder.getFileHandle('crops.json', {create: true});
+        const writer = await file.createWritable();
+        try {
+            await writer.write(JSON.stringify({version: 1, views}, null, 2) + '\n');
+            await writer.close();
+        } catch (error) {
+            await writer.abort().catch(() => {});
+            throw error;
+        }
+        status.textContent = `Saved ${datasetFolder.name}/crops.json. Training will use these crops automatically.`;
+    } catch (error) {
+        status.textContent = `Could not save crops.json. ${error.message}`;
+    } finally {
+        dataset.disabled = save.disabled = false;
+    }
+});
+</script>
+</html>

@@ -1,0 +1,45 @@
+# Run from the project directory on the Ubuntu laptop. Replace the four
+# confirmed-* paths after identifying the arms and the two color-only cameras.
+# The RealSense SDK opens the RGB-D unit by serial, not by a video-device path.
+robot:
+  type: so101_follower
+  port: /dev/serial/by-id/confirmed-follower-port
+  id: 'SO101 Follower-calibration(1)'
+  calibration_dir: configs
+  cameras:
+    overhead:
+      type: intelrealsense
+      serial_number_or_name: '344223023464'
+      width: 640
+      height: 480
+      fps: 30
+      use_rgb: true
+      use_depth: true
+    d415_rgb:
+      type: opencv
+      index_or_path: /dev/v4l/by-path/confirmed-second-d415-color
+      width: 640
+      height: 480
+      fps: 30
+    innomaker:
+      type: opencv
+      index_or_path: /dev/v4l/by-path/confirmed-innomaker-color
+      width: 640
+      height: 480
+      fps: 30
+
+teleop:
+  type: so101_leader
+  port: /dev/serial/by-id/confirmed-leader-port
+  id: 'SO101 Leader-calibration(1)'
+  calibration_dir: configs
+
+dataset:
+  repo_id: joaquinayz/so101-three-view-rgbd-test
+  single_task: Pick up the red block and place it in the blue bowl.
+  fps: 30
+  num_episodes: 1
+  episode_time_s: 15
+  push_to_hub: false
+
+display_data: true

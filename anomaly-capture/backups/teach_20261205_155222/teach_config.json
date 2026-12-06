@@ -1,0 +1,29 @@
+{
+  "roles": {
+    "gripper_camera": "wrist",
+    "side_camera": "static",
+    "tripod_camera": "static"
+  },
+  "static_when": "start",
+  "speed": 1.5,
+  "settle": 0.5,
+  "zoom": {
+    "gripper_camera": 1.0,
+    "side_camera": 1.5,
+    "tripod_camera": 2.0
+  },
+  "center": {
+    "gripper_camera": [
+      0.5,
+      0.5
+    ],
+    "side_camera": [
+      0.5,
+      0.5
+    ],
+    "tripod_camera": [
+      0.4281,
+      0.5972
+    ]
+  }
+}
